@@ -224,12 +224,13 @@ function pintaSemanaMates_(h, lunes, alumnos, clases, S, ahora, tz) {
       N[N.length - 1][0] = 'bold';
     });
   });
+  if (!clases.length) fila(['Todavía no hay alumnos en la pestaña «Códigos».'], '#ffffff', false, '#d62828');
   h.clear();
   if (h.getMaxColumns() < ancho) h.insertColumnsAfter(h.getMaxColumns(), ancho - h.getMaxColumns());
   if (h.getMaxRows() < V.length) h.insertRowsAfter(h.getMaxRows(), V.length - h.getMaxRows());
   h.getRange(1, 1, V.length, 1).setNumberFormat('@');
   h.getRange(1, 1, V.length, ancho).setValues(V).setBackgrounds(B).setFontWeights(N).setFontColors(C);
-  if (ancho > 1) h.getRange(4, 2, V.length - 3, ancho - 1).setHorizontalAlignment('center');
+  if (ancho > 1 && V.length > 3) h.getRange(4, 2, V.length - 3, ancho - 1).setHorizontalAlignment('center');
   cabeceras.forEach(r => { h.getRange(r, 1, 1, ancho).setWrap(true).setVerticalAlignment('middle').setHorizontalAlignment('center'); h.setRowHeight(r, 70); });
   h.getRange(1, 1).setFontSize(15);
   h.setFrozenColumns(1);
