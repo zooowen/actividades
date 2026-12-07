@@ -512,7 +512,7 @@
             aciertos: ok, total: qs.length, detalle: detalle.join(' '), ppm: ctx.ppm || '', texto,
             intentos: ctx.lr ? ctx.lr.tries.map((t, i) => `${i + 1}) ${Math.floor(t.secs / 60)}:${String(t.secs % 60).padStart(2, '0')} · ${t.ppm} ppm · ${t.errores} err · ${t.pcpm} pcpm`).join(' | ') : '',
             errores: ctx.lr ? [...ctx.lr.errWords.keys()].join(', ') : '', pareja: codes.length > 1 ? codes.filter(c => c !== codigo).join(',') : '' });
-          fetch(CFG.resultsUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body })
+          fetch((/^fichas-mates/.test(ctx.key || '') && CFG.resultsUrlMates) || CFG.resultsUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body })
             .then(r => r.text())
             .then(t => { msgs.push(t === 'ok' ? `📨 Enviado (código ${codigo}).` : t === 'codigo-desconocido' ? `⚠️ El código ${codigo} no existe: revisa y repite.` : `⚠️ No se pudo guardar (${codigo}). Avisa a tu profe.`); show(); })
             .catch(() => { msgs.push(`⚠️ No se pudo enviar (${codigo}). Avisa a tu profe.`); show(); });
