@@ -25,8 +25,8 @@
  *  - 📅 Semana: qué ha hecho cada alumno en la semana elegida, por clase. Para separar por clase, escribe la clase
  *    de cada alumno (verde, azul…) en la columna B de «Códigos». Se elige semana, clase y asignatura en los
  *    desplegables de arriba. Verde = 80 % o más; amarillo o rojo = hecha sin llegar al 80 %; gris = sin hacer.
- *  - Hoja de matemáticas aparte: el menú 📊 Panel → «➗ Actualizar la hoja de matemáticas (por semanas)» crea (la primera vez)
- *    otra hoja de cálculo solo de matemáticas, con una pestaña por semana abajo y un resumen. El enlace queda en la pestaña «Enlaces».
+ *  - Matemáticas: ya no se llevan aquí. Tienen su propia hoja de cálculo (script Mates.gs). El menú 📊 Panel →
+ *    «🧹 Quitar todo lo de matemáticas de esta hoja» borra de aquí sus resultados y sus pestañas.
  *
  * Panel del profesor: abre la URL /exec terminada en ?panel=1 (solo funciona con tu cuenta).
  */
@@ -216,6 +216,7 @@ const HOJA_PANEL_MATES = '➗ Panel mates';
 const HOJA_RES_MATES = '➗ Resultados mates';
 // Una actividad es de matemáticas si su nombre contiene alguna de estas palabras.
 const ES_MATES = /matem|multiplic|divisi/i;
+const CON_MATES = false; // las matemáticas tienen su propia hoja de cálculo: aquí ya no se pintan sus pestañas
 const NIVELES = [
   { n: '⭐ Avanzado', min: 90, fondo: '#cfe5ff', color: '#1d6fd6' },
   { n: '🟢 Conseguido', min: 80, fondo: '#d7f0dc', color: '#2a9d3f' },
@@ -227,7 +228,7 @@ const SIN_ACTIVIDAD = { n: '⚪ Sin actividad', fondo: '#eceff4', color: '#b8bfc
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('📊 Panel').addItem('Actualizar el panel', 'actualizarPanel')
     .addItem('Actualizar la semana', 'actualizarSemana')
-    .addItem('➗ Actualizar la hoja de matemáticas (por semanas)', 'actualizarHojaMates').addToUi();
+    .addItem('🧹 Quitar todo lo de matemáticas de esta hoja', 'quitarMates').addToUi();
   try { actualizarPanel(); } catch (e) {}
 }
 
@@ -325,12 +326,13 @@ function actualizarPanel() {
   datosGraficas_(D, M, 11);
   D.hideSheet();
 
-  const pp = hojaLimpia_(ss, HOJA_PANEL), pm = hojaLimpia_(ss, HOJA_PANEL_MATES);
+  const pp = hojaLimpia_(ss, HOJA_PANEL), pm = CON_MATES ? hojaLimpia_(ss, HOJA_PANEL_MATES) : null;
   pintaPanel_(pp.hoja, '📊 Seis actividades diarias · Panel de la clase (español y ciencias)', P, D, 1, ahora, tz);
-  pintaPanel_(pm.hoja, '➗ Matemáticas · Panel de la clase', M, D, 11, ahora, tz);
+  if (pm) pintaPanel_(pm.hoja, '➗ Matemáticas · Panel de la clase', M, D, 11, ahora, tz);
   pintaMapa_(hojaLimpia_(ss, HOJA_MAPA).hoja, P);
 
   // --- Resultados de matemáticas, del más reciente al más antiguo ---
+  if (CON_MATES) {
   const rm = hojaLimpia_(ss, HOJA_RES_MATES), h = rm.hoja;
   const CAB = ['Fecha', 'Código', 'Actividad', 'Nº', 'Ficha o ejercicio', 'Aciertos', 'Total', 'Nota (%)', 'Nivel', 'Detalle'];
   h.getRange(1, 1, 1, CAB.length).setValues([CAB]).setFontWeight('bold').setFontColor('#ffffff').setBackground('#1d6fd6');
@@ -350,10 +352,11 @@ function actualizarPanel() {
   h.setColumnWidth(5, 260);
   h.setColumnWidth(9, 150);
   h.setColumnWidth(10, 320);
-
-  if (pp.nueva) { ss.setActiveSheet(pp.hoja); ss.moveActiveSheet(1); }
   if (pm.nueva) { ss.setActiveSheet(pm.hoja); ss.moveActiveSheet(2); }
   if (rm.nueva) { ss.setActiveSheet(h); ss.moveActiveSheet(3); }
+  }
+
+  if (pp.nueva) { ss.setActiveSheet(pp.hoja); ss.moveActiveSheet(1); }
   if (pp.nueva) ss.setActiveSheet(pp.hoja);
   try { actualizarSemana(); } catch (e) {}
 }
@@ -456,7 +459,7 @@ function pintaMapa_(m, P) {
 // ---------- Vista por semana y por clase ----------
 const HOJA_SEMANA = '📅 Semana';
 const META = 80; // porcentaje que cuenta como «conseguido»
-const ASIGNATURAS = ['Todas', 'Matemáticas', 'Español y ciencias'];
+const ASIGNATURAS = CON_MATES ? ['Todas', 'Matemáticas', 'Español y ciencias'] : ['Todas'];
 const FILA_TABLA = 9; // fila de la cabecera de la tabla
 
 // Al cambiar un desplegable de la pestaña «📅 Semana» (B2, B3 o B4) se vuelve a pintar.
@@ -588,162 +591,33 @@ function actualizarSemana() {
   if (nueva) { ss.setActiveSheet(h); ss.moveActiveSheet(1); }
 }
 
-// ---------- Hoja de cálculo aparte, solo de matemáticas, con una pestaña por semana ----------
-const HOJA_ENLACES = 'Enlaces';
-const NOMBRE_HOJA_MATES = 'Matemáticas · trabajo por semanas (5.º DUAL)';
-const MESES_ = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-
-function nombrePestana_(lunes) {
-  const a = new Date(lunes + 'T00:00:00Z'), b = new Date(a.getTime() + 6 * 864e5);
-  return a.getUTCDate() + ' ' + MESES_[a.getUTCMonth()] + ' - ' + b.getUTCDate() + ' ' + MESES_[b.getUTCMonth()] + ' ' + b.getUTCFullYear();
-}
-
-function leeAlumnos_(ss) {
-  const hc = ss.getSheetByName(HOJA_CODIGOS);
-  const lista = hc && hc.getLastRow() > 1 ? hc.getRange(2, 1, hc.getLastRow() - 1, 2).getValues() : [];
-  const alumnos = [], visto = {};
-  lista.forEach(x => {
-    const c = limpiaCodigo(x[0]);
-    if (!c || visto[c]) return;
-    visto[c] = true;
-    const cl = String(x[1] || '').trim();
-    alumnos.push({ codigo: c, clase: cl ? cl.charAt(0).toUpperCase() + cl.slice(1).toLowerCase() : 'Sin clase' });
-  });
-  return alumnos;
-}
-
-// Cuentas de una semana: actividades (columnas) y, por alumno, mejor nota de cada una e intentos.
-function semanaMates_(filas, alumnos, lunes, tz) {
-  const al = {}, cols = [], colDe = {};
-  alumnos.forEach(a => al[a.codigo] = { notas: {}, intentos: 0 });
-  filas.forEach(f => {
-    const cod = limpiaCodigo(f[1]);
-    if (!al[cod] || f.lunes !== lunes) return;
-    const clave = [f[2], f[3], f[4], f[5]].join('|');
-    if (!(clave in colDe)) { colDe[clave] = 1; cols.push({ clave: clave, act: String(f[2] || ''), titulo: String(f[5] || f[3] || f[2] || 'Sin nombre'), num: Number(f[4]) || 0 }); }
-    const nota = Number(f[8]) || 0;
-    al[cod].intentos++;
-    if (!(clave in al[cod].notas) || nota > al[cod].notas[clave]) al[cod].notas[clave] = nota;
-  });
-  cols.sort((x, y) => x.act < y.act ? -1 : x.act > y.act ? 1 : x.num - y.num || (x.titulo < y.titulo ? -1 : 1));
-  return { cols: cols, al: al };
-}
-
-function pintaSemanaMates_(h, lunes, alumnos, clases, S, ahora, tz) {
-  const FIJAS = 4, cols = S.cols, ancho = FIJAS + cols.length;
-  const V = [], B = [], N = [], C = [];
-  const fila = (vals, fondo, negrita, color) => {
-    const v = vals.slice(); while (v.length < ancho) v.push('');
-    V.push(v);
-    B.push(typeof fondo === 'string' ? v.map(() => fondo) : fondo);
-    N.push(v.map(() => negrita ? 'bold' : 'normal'));
-    C.push(v.map(() => color || '#1e2a45'));
-  };
-  fila(['➗ Matemáticas · Semana ' + etiquetaSemana_(lunes).toLowerCase()], '#ffffff', true);
-  fila(['Cada casilla es la mejor nota (%) del alumno en esa actividad durante la semana. Verde: ' + META + ' % o más. Amarillo o rojo: hecha, sin llegar al ' + META + ' %. Gris: sin hacer.'], '#ffffff', false, '#5b6476');
-  fila(['Actualizado el ' + Utilities.formatDate(ahora, tz, 'dd/MM/yyyy') + ' a las ' + Utilities.formatDate(ahora, tz, 'HH:mm') + '. Para ponerla al día: en la hoja de notas, menú 📊 Panel → «➗ Actualizar la hoja de matemáticas».'], '#ffffff', false, '#5b6476');
-  const cabeceras = [];
-  clases.forEach(cl => {
-    const g = alumnos.filter(a => a.clase === cl), act = g.filter(a => S.al[a.codigo].intentos > 0).length;
-    fila([''], '#ffffff');
-    fila(['Clase ' + cl + ' · ' + g.length + ' alumnos · ' + act + ' han trabajado · ' + (g.length - act) + ' sin ninguna actividad'], '#fff8e1', true);
-    cabeceras.push(V.length + 1);
-    fila(['Código', 'Actividades hechas', 'Con ' + META + ' % o más', 'Intentos'].concat(cols.map(c => c.titulo)), '#1d6fd6', true, '#ffffff');
-    fila(['La han hecho', '', '', ''].concat(cols.map(c => g.filter(a => c.clave in S.al[a.codigo].notas).length + ' de ' + g.length)), '#eef3fb', true);
-    fila(['Con ' + META + ' % o más', '', '', ''].concat(cols.map(c => g.filter(a => S.al[a.codigo].notas[c.clave] >= META).length + ' de ' + g.length)), '#eef3fb', true);
-    g.forEach(a => {
-      const d = S.al[a.codigo], rojo = d.intentos ? '#ffffff' : '#fbd5d5';
-      fila([a.codigo, cols.filter(c => c.clave in d.notas).length, cols.filter(c => d.notas[c.clave] >= META).length, d.intentos]
-        .concat(cols.map(c => c.clave in d.notas ? d.notas[c.clave] : '')),
-        [rojo, rojo, '#ffffff', '#ffffff'].concat(cols.map(c => !(c.clave in d.notas) ? '#eceff4' : d.notas[c.clave] >= META ? '#d7f0dc' : d.notas[c.clave] >= 60 ? '#fff1c2' : '#fbd5d5')), false);
-      N[N.length - 1][0] = 'bold';
-    });
-  });
-  if (!clases.length) fila(['Todavía no hay alumnos en la pestaña «Códigos».'], '#ffffff', false, '#d62828');
-  h.clear();
-  if (h.getMaxColumns() < ancho) h.insertColumnsAfter(h.getMaxColumns(), ancho - h.getMaxColumns());
-  if (h.getMaxRows() < V.length) h.insertRowsAfter(h.getMaxRows(), V.length - h.getMaxRows());
-  h.getRange(1, 1, V.length, 1).setNumberFormat('@');
-  h.getRange(1, 1, V.length, ancho).setValues(V).setBackgrounds(B).setFontWeights(N).setFontColors(C);
-  if (ancho > 1 && V.length > 3) h.getRange(4, 2, V.length - 3, ancho - 1).setHorizontalAlignment('center');
-  cabeceras.forEach(r => { h.getRange(r, 1, 1, ancho).setWrap(true).setVerticalAlignment('middle').setHorizontalAlignment('center'); h.setRowHeight(r, 70); });
-  h.getRange(1, 1).setFontSize(15);
-  h.setFrozenColumns(1);
-  h.setColumnWidth(1, 150);
-  h.setColumnWidths(2, 3, 105);
-  if (cols.length) h.setColumnWidths(FIJAS + 1, cols.length, 115);
-}
-
-function actualizarHojaMates() {
-  const ss = SpreadsheetApp.getActive(), tz = ss.getSpreadsheetTimeZone(), ahora = new Date();
+// ---------- Quitar las matemáticas de esta hoja (ahora tienen su propia hoja de cálculo) ----------
+// Borra de «Resultados» todos los intentos de matemáticas y elimina las pestañas de mates. Antes de usarlo, trae esos
+// resultados a la hoja de matemáticas (allí: menú ➗ Mates → «Traer códigos y resultados de la hoja antigua»).
+function quitarMates() {
+  const ui = SpreadsheetApp.getUi(), ss = SpreadsheetApp.getActive();
   const r = ss.getSheetByName(HOJA_RESULTADOS), n = r ? r.getLastRow() : 0;
-  const filas = (n > 1 ? r.getRange(2, 1, n - 1, 9).getValues() : []).filter(f => ES_MATES.test(String(f[2])));
-  const alumnos = leeAlumnos_(ss), clases = [];
-  alumnos.forEach(a => { if (clases.indexOf(a.clase) < 0) clases.push(a.clase); });
-  clases.sort();
-  const estaSemana = lunesDe_(ahora, tz), semanas = {};
-  semanas[estaSemana] = true;
-  filas.forEach(f => { const d = f[0] instanceof Date ? f[0] : new Date(f[0]); f.lunes = isNaN(d.getTime()) ? '' : lunesDe_(d, tz); if (f.lunes) semanas[f.lunes] = true; });
-  const lunes = Object.keys(semanas).sort(); // de la más antigua a la más reciente
-
-  // La hoja de matemáticas: la que está apuntada en «Enlaces» o, si no existe, una nueva.
-  const he = ss.getSheetByName(HOJA_ENLACES) || ss.insertSheet(HOJA_ENLACES);
-  let dest = null;
-  const url0 = String(he.getRange(1, 2).getValue() || '');
-  if (url0) { try { dest = SpreadsheetApp.openByUrl(url0); } catch (e) { dest = null; } }
-  if (!dest) {
-    dest = SpreadsheetApp.create(NOMBRE_HOJA_MATES);
-    dest.setSpreadsheetTimeZone(tz);
-    he.getRange(1, 1, 1, 2).setValues([['Hoja de matemáticas (por semanas)', dest.getUrl()]]);
-    he.getRange(1, 1).setFontWeight('bold');
-    he.setColumnWidth(1, 260);
-    he.setColumnWidth(2, 520);
-  }
-
-  // Una pestaña por semana. Se rehacen las dos últimas y las que falten; las antiguas no cambian.
-  const datos = {};
-  lunes.forEach((l, i) => {
-    datos[l] = semanaMates_(filas, alumnos, l, tz);
-    const nombre = nombrePestana_(l);
-    let h = dest.getSheetByName(nombre);
-    const nueva = !h;
-    if (nueva) h = dest.insertSheet(nombre);
-    if (nueva || i >= lunes.length - 2) pintaSemanaMates_(h, l, alumnos, clases, datos[l], ahora, tz);
-    if (nueva) { dest.setActiveSheet(h); dest.moveActiveSheet(1); } // la más reciente queda la primera
-  });
-
-  // Resumen: una fila por semana y clase.
-  const NR = 'Resumen';
-  let hr = dest.getSheetByName(NR);
-  if (!hr) hr = dest.insertSheet(NR);
-  hr.clear();
-  const R = [['Semana', 'Clase', 'Alumnos', 'Han trabajado', 'Sin actividad', 'Actividades distintas', 'Actividades hechas (suma)', 'Con ' + META + ' % o más (suma)', '% conseguidas']];
-  lunes.slice().reverse().forEach(l => clases.forEach(cl => {
-    const g = alumnos.filter(a => a.clase === cl), S = datos[l];
-    let hechas = 0, ok = 0;
-    g.forEach(a => S.cols.forEach(c => { const d = S.al[a.codigo].notas; if (c.clave in d) { hechas++; if (d[c.clave] >= META) ok++; } }));
-    const act = g.filter(a => S.al[a.codigo].intentos > 0).length;
-    R.push([etiquetaSemana_(l), cl, g.length, act, g.length - act, S.cols.length, hechas, ok, hechas ? Math.round(ok / hechas * 100) + ' %' : '']);
-  }));
-  hr.getRange(1, 1, R.length, R[0].length).setValues(R).setHorizontalAlignment('center');
-  hr.getRange(1, 1, 1, R[0].length).setFontWeight('bold').setFontColor('#ffffff').setBackground('#1d6fd6').setWrap(true).setVerticalAlignment('middle');
-  hr.setRowHeight(1, 55);
-  hr.setFrozenRows(1);
-  hr.setColumnWidth(1, 210);
-  hr.getRange(R.length + 2, 1).setValue('Actualizado el ' + Utilities.formatDate(ahora, tz, 'dd/MM/yyyy') + ' a las ' + Utilities.formatDate(ahora, tz, 'HH:mm') + '. Cada semana tiene su pestaña abajo; la más reciente es la primera.').setFontColor('#5b6476').setHorizontalAlignment('left');
-  dest.setActiveSheet(hr);
-  dest.moveActiveSheet(1);
-  ['Hoja 1', 'Sheet1'].forEach(x => { const v = dest.getSheetByName(x); if (v && v.getLastRow() === 0 && dest.getSheets().length > 1) dest.deleteSheet(v); });
-  const pr = dest.getSheetByName(nombrePestana_(lunes[lunes.length - 1]));
-  if (pr) dest.setActiveSheet(pr);
-
-  const url = dest.getUrl();
+  const filas = n > 1 ? r.getRange(2, 1, n - 1, COLUMNAS.length).getValues() : [];
+  const quedan = filas.filter(f => !ES_MATES.test(String(f[2]))), fuera = filas.length - quedan.length;
+  const resp = ui.alert('Quitar todo lo de matemáticas',
+    'Se van a borrar ' + fuera + ' resultados de matemáticas de «Resultados» y las pestañas «' + HOJA_PANEL_MATES + '» y «' + HOJA_RES_MATES + '».\n\n' +
+    'Los ' + quedan.length + ' resultados de español y ciencias no se tocan.\n\n' +
+    'Antes, comprueba que ya has traído los resultados de mates a la hoja nueva de matemáticas. ¿Seguir?', ui.ButtonSet.YES_NO);
+  if (resp !== ui.Button.YES) return;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
   try {
-    SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(
-      '<p style="font:15px Arial">La hoja de matemáticas está al día (' + lunes.length + ' semanas).</p><p style="font:16px Arial"><a href="' + url + '" target="_blank">Abrir la hoja de matemáticas</a></p><p style="font:13px Arial;color:#5b6476">El enlace queda guardado en la pestaña «Enlaces».</p>'
-    ).setWidth(420).setHeight(170), '➗ Matemáticas por semanas');
-  } catch (e) {}
-  return url;
+    // Se vuelve a leer con el cerrojo puesto, por si ha entrado algún intento mientras tanto.
+    const m = r.getLastRow(), todas = m > 1 ? r.getRange(2, 1, m - 1, COLUMNAS.length).getValues() : [];
+    const sigue = todas.filter(f => !ES_MATES.test(String(f[2])));
+    if (todas.length) r.getRange(2, 1, todas.length, COLUMNAS.length).clearContent();
+    if (sigue.length) r.getRange(2, 1, sigue.length, COLUMNAS.length).setValues(sigue);
+  } finally {
+    lock.releaseLock();
+  }
+  [HOJA_PANEL_MATES, HOJA_RES_MATES, 'Enlaces'].forEach(x => { const h = ss.getSheetByName(x); if (h && ss.getSheets().length > 1) ss.deleteSheet(h); });
+  actualizarPanel();
+  ui.alert('Hecho: ' + fuera + ' resultados de matemáticas borrados. Esta hoja queda solo con español y ciencias.');
 }
 
 function limpiaCodigo(c) { return String(c || '').trim().toUpperCase().slice(0, 12); }
