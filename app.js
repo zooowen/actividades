@@ -23,6 +23,34 @@
   const getJSON = u => fetch(u, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
   const markDone = (key, n) => { const s = new Set(store.get('done:' + key) || []); s.add(n); store.set('done:' + key, [...s]); };
 
+  // ---------- Envío de notas a la hoja ----------
+  // Cada nota se guarda primero en una cola de este navegador y solo sale de ella cuando la hoja contesta.
+  // Así no se pierde si Apps Script está ocupado (toda la clase envía a la vez), si falla la red o si el alumno
+  // pulsa «Siguiente» antes de que llegue la respuesta: se reintenta y, si no, se reenvía al abrir otra ficha.
+  const COLA = 'cola-envios';
+  const cola = () => store.get(COLA) || [];
+  const quitaDeCola = id => store.set(COLA, cola().filter(x => x.id !== id));
+  const espera = ms => new Promise(r => setTimeout(r, ms));
+  const postHoja = (u, body) => fetch(u, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body })
+    .then(r => r.text()).then(t => t.trim(), () => 'red');
+  const definitiva = t => t === 'ok' || t === 'codigo-desconocido';
+  async function postConReintentos(u, body) {
+    let t = 'red';
+    for (const ms of [0, 2000, 5000]) { if (ms) await espera(ms + Math.random() * 1500); t = await postHoja(u, body); if (definitiva(t)) break; }
+    return t;
+  }
+  async function entregar(item) {
+    const id = JSON.parse(item.body).id;
+    if (!cola().some(x => x.id === id)) store.set(COLA, cola().concat({ id, mates: item.mates, body: item.body }).slice(-200));
+    // Las fichas de mates van a su propia hoja; si esa hoja no la guarda (o no conoce el código), se envía a la general para no perder la nota.
+    let t = item.mates && CFG.resultsUrlMates ? await postConReintentos(CFG.resultsUrlMates, item.body) : '';
+    if (t !== 'ok') t = await postConReintentos(CFG.resultsUrl, item.body);
+    if (definitiva(t)) quitaDeCola(id);
+    return t;
+  }
+  // Al cargar cualquier página, reenvía lo que quedó pendiente (de uno en uno).
+  if (CFG.resultsUrl && cola().length) setTimeout(async () => { for (const x of cola()) await entregar(x); }, 1500);
+
   const ACTIVIDADES = [
     { slug: 'leo-solo', titulo: 'Leo solo', ico: '📖', color: '#1d6fd6', sub: 'Lecturas con preguntas' },
     { slug: 'leo-con-alguien', titulo: 'Leo con alguien', ico: '👫', color: '#2a9d3f', sub: 'Lecturas en pareja' },
@@ -507,17 +535,15 @@
         sent = '<small class="sent">📨 Enviando…</small>';
         const msgs = [];
         const show = () => { const s = form.querySelector('.sent'); if (s) s.textContent = msgs.join(' '); };
+        const envio = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
         codes.forEach(codigo => {
           const body = JSON.stringify({ codigo, actividad: ctx.actividad, tema: ctx.tema, ejercicio: ctx.ejercicio, titulo: ctx.titulo,
             aciertos: ok, total: qs.length, detalle: detalle.join(' '), ppm: ctx.ppm || '', texto,
             intentos: ctx.lr ? ctx.lr.tries.map((t, i) => `${i + 1}) ${Math.floor(t.secs / 60)}:${String(t.secs % 60).padStart(2, '0')} · ${t.ppm} ppm · ${t.errores} err · ${t.pcpm} pcpm`).join(' | ') : '',
-            errores: ctx.lr ? [...ctx.lr.errWords.keys()].join(', ') : '', pareja: codes.length > 1 ? codes.filter(c => c !== codigo).join(',') : '' });
-          // Las fichas de mates van a su propia hoja; si esa hoja no la guarda (o no conoce el código), se envía a la general para no perder la nota.
-          const enviar = u => fetch(u, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body }).then(r => r.text());
-          const urlMates = /^fichas-mates/.test(ctx.key || '') && CFG.resultsUrlMates;
-          (urlMates ? enviar(urlMates).then(t => t === 'ok' ? t : enviar(CFG.resultsUrl), () => enviar(CFG.resultsUrl)) : enviar(CFG.resultsUrl))
-            .then(t => { msgs.push(t === 'ok' ? `📨 Enviado (código ${codigo}).` : t === 'codigo-desconocido' ? `⚠️ El código ${codigo} no existe: revisa y repite.` : `⚠️ No se pudo guardar (${codigo}). Avisa a tu profe.`); show(); })
-            .catch(() => { msgs.push(`⚠️ No se pudo enviar (${codigo}). Avisa a tu profe.`); show(); });
+            errores: ctx.lr ? [...ctx.lr.errWords.keys()].join(', ') : '', pareja: codes.length > 1 ? codes.filter(c => c !== codigo).join(',') : '',
+            id: envio + '-' + codigo, fecha: new Date().toISOString() });
+          entregar({ mates: /^fichas-mates/.test(ctx.key || ''), body })
+            .then(t => { msgs.push(t === 'ok' ? `📨 Enviado (código ${codigo}).` : t === 'codigo-desconocido' ? `⚠️ El código ${codigo} no existe: revisa y repite.` : `⏳ No se pudo enviar todavía (${codigo}). Se volverá a enviar sola al abrir otra ficha en este ordenador.`); show(); });
         });
       }
       const nextBtn = ctx.next ? `<a class="btn" href="${ctx.next}">Siguiente ➡️</a>` : `<a class="btn" href="${ctx.back}">🏁 Terminar</a>`;

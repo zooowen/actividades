@@ -49,18 +49,26 @@ function onOpen() {
   try { actualizar(); } catch (e) {}
 }
 
+// Cuando toda la clase envía a la vez, cada envío espera su turno hasta 30 s. Si aun así no lo consigue, contesta
+// «ocupado» y la web lo vuelve a intentar sola. Cada nota lleva un identificador: si llega dos veces (un reintento
+// de algo que sí se había guardado), la segunda no se apunta.
 function doPost(e) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+  if (!lock.tryLock(30000)) return salida('ocupado');
   try {
     const d = JSON.parse(e.postData.contents);
+    const cache = CacheService.getScriptCache(), id = d.id ? 'envio:' + String(d.id).slice(0, 80) : '';
+    if (id && cache.get(id)) return salida('ok');
     const codigo = limpiaCodigo(d.codigo);
     const ss = SpreadsheetApp.getActive();
     const validos = ss.getSheetByName(HOJA_CODIGOS).getRange('A2:A').getValues().map(x => limpiaCodigo(x[0])).filter(String);
     if (!validos.includes(codigo)) return salida('codigo-desconocido');
+    const fecha = fechaEnvio_(d.fecha);
     const aciertos = Number(d.aciertos) || 0, total = Number(d.total) || 0;
-    ss.getSheetByName(HOJA_RESULTADOS).appendRow([new Date(), codigo, texto(d.actividad, 40), texto(d.tema, 60), Number(d.ejercicio) || '',
+    ss.getSheetByName(HOJA_RESULTADOS).appendRow([fecha, codigo, texto(d.actividad, 40), texto(d.tema, 60), Number(d.ejercicio) || '',
       texto(d.titulo, 120), aciertos, total, total ? Math.round(aciertos / total * 100) : 0, texto(d.detalle, 500)]);
+    SpreadsheetApp.flush();
+    if (id) cache.put(id, '1', 21600);
     return salida('ok');
   } catch (err) {
     return salida('error');
@@ -242,5 +250,10 @@ function pintaSemanaMates_(h, lunes, alumnos, clases, S, ahora, tz) {
 function limpiaCodigo(c) { return String(c || '').trim().toUpperCase().slice(0, 12); }
 // Evita que un texto empiece por = + - @ y la hoja lo trate como fórmula.
 function texto(v, max) { const s = String(v == null ? '' : v).slice(0, max); return /^[=+\-@]/.test(s) ? "'" + s : s; }
+// Fecha en que el alumno terminó la ficha (si la nota llega tarde por un reintento); si no es válida, la de ahora.
+function fechaEnvio_(f) {
+  const d = f ? new Date(f) : null, ahora = new Date();
+  return d && !isNaN(d.getTime()) && d <= ahora && ahora - d < 30 * 864e5 ? d : ahora;
+}
 function salida(t) { return ContentService.createTextOutput(t); }
 const MESES_ = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
