@@ -512,8 +512,10 @@
             aciertos: ok, total: qs.length, detalle: detalle.join(' '), ppm: ctx.ppm || '', texto,
             intentos: ctx.lr ? ctx.lr.tries.map((t, i) => `${i + 1}) ${Math.floor(t.secs / 60)}:${String(t.secs % 60).padStart(2, '0')} · ${t.ppm} ppm · ${t.errores} err · ${t.pcpm} pcpm`).join(' | ') : '',
             errores: ctx.lr ? [...ctx.lr.errWords.keys()].join(', ') : '', pareja: codes.length > 1 ? codes.filter(c => c !== codigo).join(',') : '' });
-          fetch((/^fichas-mates/.test(ctx.key || '') && CFG.resultsUrlMates) || CFG.resultsUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body })
-            .then(r => r.text())
+          // Las fichas de mates van a su propia hoja; si esa hoja no la guarda (o no conoce el código), se envía a la general para no perder la nota.
+          const enviar = u => fetch(u, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body }).then(r => r.text());
+          const urlMates = /^fichas-mates/.test(ctx.key || '') && CFG.resultsUrlMates;
+          (urlMates ? enviar(urlMates).then(t => t === 'ok' ? t : enviar(CFG.resultsUrl), () => enviar(CFG.resultsUrl)) : enviar(CFG.resultsUrl))
             .then(t => { msgs.push(t === 'ok' ? `📨 Enviado (código ${codigo}).` : t === 'codigo-desconocido' ? `⚠️ El código ${codigo} no existe: revisa y repite.` : `⚠️ No se pudo guardar (${codigo}). Avisa a tu profe.`); show(); })
             .catch(() => { msgs.push(`⚠️ No se pudo enviar (${codigo}). Avisa a tu profe.`); show(); });
         });
