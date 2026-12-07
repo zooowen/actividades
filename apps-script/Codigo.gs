@@ -22,6 +22,9 @@
  *  - 🧩 Mapa: nota media de cada alumno en cada actividad, con colores.
  *  - ➗ Panel mates y ➗ Resultados mates: lo mismo, solo con las actividades de matemáticas
  *    (fichas de refuerzo, Reto de multiplicar y Taller de divisiones). El panel general no las incluye.
+ *  - 📅 Semana: qué ha hecho cada alumno en la semana elegida, por clase. Para separar por clase, escribe la clase
+ *    de cada alumno (verde, azul…) en la columna B de «Códigos». Se elige semana, clase y asignatura en los
+ *    desplegables de arriba. Verde = 80 % o más; amarillo o rojo = hecha sin llegar al 80 %; gris = sin hacer.
  *
  * Panel del profesor: abre la URL /exec terminada en ?panel=1 (solo funciona con tu cuenta).
  */
@@ -220,7 +223,8 @@ const NIVELES = [
 const SIN_ACTIVIDAD = { n: '⚪ Sin actividad', fondo: '#eceff4', color: '#b8bfcc' };
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('📊 Panel').addItem('Actualizar el panel', 'actualizarPanel').addToUi();
+  SpreadsheetApp.getUi().createMenu('📊 Panel').addItem('Actualizar el panel', 'actualizarPanel')
+    .addItem('Actualizar la semana', 'actualizarSemana').addToUi();
   try { actualizarPanel(); } catch (e) {}
 }
 
@@ -348,6 +352,7 @@ function actualizarPanel() {
   if (pm.nueva) { ss.setActiveSheet(pm.hoja); ss.moveActiveSheet(2); }
   if (rm.nueva) { ss.setActiveSheet(h); ss.moveActiveSheet(3); }
   if (pp.nueva) ss.setActiveSheet(pp.hoja);
+  try { actualizarSemana(); } catch (e) {}
 }
 
 // Datos para las gráficas, en la pestaña oculta. c0 = primera columna que ocupa.
@@ -443,6 +448,141 @@ function pintaMapa_(m, P) {
   m.setRowHeight(1, 60);
   if (P.acts.length) m.setColumnWidths(2, P.acts.length, 120);
 
+}
+
+// ---------- Vista por semana y por clase ----------
+const HOJA_SEMANA = '📅 Semana';
+const META = 80; // porcentaje que cuenta como «conseguido»
+const ASIGNATURAS = ['Todas', 'Matemáticas', 'Español y ciencias'];
+const FILA_TABLA = 9; // fila de la cabecera de la tabla
+
+// Al cambiar un desplegable de la pestaña «📅 Semana» (B2, B3 o B4) se vuelve a pintar.
+function onEdit(e) {
+  try {
+    const r = e && e.range;
+    if (r && r.getSheet().getName() === HOJA_SEMANA && r.getColumn() === 2 && r.getRow() >= 2 && r.getRow() <= 4) actualizarSemana();
+  } catch (err) {}
+}
+
+// Lunes de la semana de una fecha, como texto aaaa-mm-dd (en la zona horaria de la hoja).
+function lunesDe_(d, tz) {
+  const p = Utilities.formatDate(d, tz, 'yyyy-MM-dd').split('-').map(Number);
+  const u = Number(Utilities.formatDate(d, tz, 'u')); // 1 = lunes … 7 = domingo
+  return new Date(Date.UTC(p[0], p[1] - 1, p[2] - (u - 1))).toISOString().slice(0, 10);
+}
+function etiquetaSemana_(lunes) {
+  const a = new Date(lunes + 'T00:00:00Z'), b = new Date(a.getTime() + 6 * 864e5);
+  const f = x => ('0' + x.getUTCDate()).slice(-2) + '/' + ('0' + (x.getUTCMonth() + 1)).slice(-2);
+  return 'Del ' + f(a) + ' al ' + f(b) + '/' + b.getUTCFullYear();
+}
+
+function actualizarSemana() {
+  const ss = SpreadsheetApp.getActive(), tz = ss.getSpreadsheetTimeZone(), ahora = new Date();
+  const r = ss.getSheetByName(HOJA_RESULTADOS), n = r ? r.getLastRow() : 0;
+  const filas = n > 1 ? r.getRange(2, 1, n - 1, 9).getValues() : [];
+  const hc = ss.getSheetByName(HOJA_CODIGOS);
+  if (hc && String(hc.getRange(1, 2).getValue()) === '') hc.getRange(1, 2).setValue('Clase (verde, azul…)').setFontWeight('bold');
+  const lista = hc && hc.getLastRow() > 1 ? hc.getRange(2, 1, hc.getLastRow() - 1, 2).getValues() : [];
+  const alumnos = [], visto = {};
+  lista.forEach(x => {
+    const c = limpiaCodigo(x[0]);
+    if (!c || visto[c]) return;
+    visto[c] = true;
+    const cl = String(x[1] || '').trim();
+    alumnos.push({ codigo: c, clase: cl ? cl.charAt(0).toUpperCase() + cl.slice(1).toLowerCase() : 'Sin clase' });
+  });
+  const clases = [];
+  alumnos.forEach(a => { if (clases.indexOf(a.clase) < 0) clases.push(a.clase); });
+  clases.sort();
+
+  // Semanas con datos (y la actual), de la más reciente a la más antigua.
+  const estaSemana = lunesDe_(ahora, tz), semanas = {};
+  semanas[estaSemana] = true;
+  filas.forEach(f => { f[0] = f[0] instanceof Date ? f[0] : new Date(f[0]); if (!isNaN(f[0].getTime())) semanas[lunesDe_(f[0], tz)] = true; });
+  const lunes = Object.keys(semanas).sort().reverse(), etiquetas = lunes.map(etiquetaSemana_);
+
+  // Lo que estaba elegido antes de repintar.
+  let h = ss.getSheetByName(HOJA_SEMANA);
+  const nueva = !h;
+  if (nueva) h = ss.insertSheet(HOJA_SEMANA);
+  const antes = nueva ? ['', '', ''] : h.getRange(2, 2, 3, 1).getDisplayValues().map(x => String(x[0]));
+  const opClases = ['Todas'].concat(clases);
+  const selSemana = etiquetas.indexOf(antes[0]) >= 0 ? antes[0] : etiquetaSemana_(estaSemana);
+  const selClase = opClases.indexOf(antes[1]) >= 0 ? antes[1] : 'Todas';
+  const selAsig = ASIGNATURAS.indexOf(antes[2]) >= 0 ? antes[2] : 'Todas';
+  const lunesSel = lunes[etiquetas.indexOf(selSemana)];
+
+  // Intentos de esa semana, clase y asignatura.
+  const grupo = alumnos.filter(a => selClase === 'Todas' || a.clase === selClase);
+  grupo.sort((a, b) => a.clase < b.clase ? -1 : a.clase > b.clase ? 1 : 0); // estable: conserva el orden de «Códigos»
+  const idx = {};
+  grupo.forEach((a, i) => { idx[a.codigo] = i; a.notas = {}; a.intentos = 0; });
+  const cols = [], colDe = {};
+  filas.forEach(f => {
+    const cod = limpiaCodigo(f[1]);
+    if (!(cod in idx) || isNaN(f[0].getTime()) || lunesDe_(f[0], tz) !== lunesSel) return;
+    const mates = ES_MATES.test(String(f[2]));
+    if ((selAsig === 'Matemáticas' && !mates) || (selAsig === 'Español y ciencias' && mates)) return;
+    const clave = [f[2], f[3], f[4], f[5]].join('|');
+    if (!(clave in colDe)) { colDe[clave] = cols.length; cols.push({ clave: clave, act: String(f[2] || ''), titulo: String(f[5] || f[3] || f[2] || 'Sin nombre'), num: Number(f[4]) || 0 }); }
+    const a = grupo[idx[cod]], nota = Number(f[8]) || 0;
+    a.intentos++;
+    if (!(clave in a.notas) || nota > a.notas[clave]) a.notas[clave] = nota;
+  });
+  cols.sort((x, y) => x.act < y.act ? -1 : x.act > y.act ? 1 : x.num - y.num || (x.titulo < y.titulo ? -1 : 1));
+
+  // Pintar.
+  const f = h.getFilter();
+  if (f) f.remove();
+  h.clear();
+  h.getRange(2, 2, 3, 1).clearDataValidations();
+  const FIJAS = 5, ancho = FIJAS + cols.length, alto = FILA_TABLA + 2 + grupo.length + 3;
+  if (h.getMaxColumns() < ancho) h.insertColumnsAfter(h.getMaxColumns(), ancho - h.getMaxColumns());
+  if (h.getMaxRows() < alto) h.insertRowsAfter(h.getMaxRows(), alto - h.getMaxRows());
+  h.getRange(1, 1).setValue('📅 Trabajo de la semana, por clase').setFontSize(16).setFontWeight('bold').setFontColor('#1e2a45');
+  h.getRange(2, 1, 3, 1).setValues([['Semana'], ['Clase'], ['Asignatura']]).setFontWeight('bold');
+  h.getRange(2, 2, 3, 1).setValues([[selSemana], [selClase], [selAsig]]).setBackground('#fff8e1').setFontWeight('bold');
+  const lista_ = v => SpreadsheetApp.newDataValidation().requireValueInList(v, true).setAllowInvalid(false).build();
+  h.getRange(2, 2).setDataValidation(lista_(etiquetas.slice(0, 400)));
+  h.getRange(3, 2).setDataValidation(lista_(opClases));
+  h.getRange(4, 2).setDataValidation(lista_(ASIGNATURAS));
+  h.getRange(2, 3).setValue('← Cambia estas tres casillas amarillas para ver otra semana, otra clase u otra asignatura.').setFontColor('#5b6476');
+
+  const hechas = a => cols.filter(c => c.clave in a.notas).length;
+  const logradas = a => cols.filter(c => a.notas[c.clave] >= META).length;
+  const activos = grupo.filter(a => a.intentos > 0).length;
+  h.getRange(6, 1).setValue(grupo.length + ' alumnos · ' + activos + ' han trabajado esta semana · ' + (grupo.length - activos) +
+    ' sin ninguna actividad · ' + cols.length + ' actividades distintas').setFontWeight('bold');
+  h.getRange(7, 1).setValue('Cada casilla es la mejor nota (%) del alumno en esa actividad durante la semana. Verde: ' + META +
+    ' % o más. Amarillo o rojo: hecha, sin llegar al ' + META + ' %. Gris: sin hacer.').setFontColor('#5b6476');
+  if (!alumnos.length) { h.getRange(FILA_TABLA, 1).setValue('Escribe los códigos de tus alumnos en la pestaña «Códigos» (y su clase en la columna B).'); return; }
+  if (clases.length === 1 && clases[0] === 'Sin clase') h.getRange(5, 1).setValue('Para ver cada clase por separado, escribe la clase de cada alumno (verde, azul…) en la columna B de la pestaña «Códigos».').setFontColor('#d62828');
+
+  if (cols.length) h.getRange(FILA_TABLA - 1, FIJAS + 1, 1, cols.length).setValues([cols.map(c => c.act)]).setFontColor('#5b6476').setFontSize(8).setWrap(true).setHorizontalAlignment('center');
+  h.getRange(FILA_TABLA, 1, 1, ancho).setValues([['Código', 'Clase', 'Actividades hechas', 'Con ' + META + ' % o más', 'Intentos'].concat(cols.map(c => c.titulo))])
+    .setFontWeight('bold').setFontColor('#ffffff').setBackground('#1d6fd6').setWrap(true).setHorizontalAlignment('center').setVerticalAlignment('middle');
+  // Dos filas de resumen por actividad.
+  const res1 = ['La han hecho', '', '', '', ''].concat(cols.map(c => grupo.filter(a => c.clave in a.notas).length + ' de ' + grupo.length));
+  const res2 = ['Con ' + META + ' % o más', '', '', '', ''].concat(cols.map(c => grupo.filter(a => a.notas[c.clave] >= META).length + ' de ' + grupo.length));
+  h.getRange(FILA_TABLA + 1, 1, 2, ancho).setNumberFormat('@').setValues([res1, res2]).setFontWeight('bold').setBackground('#eef3fb').setHorizontalAlignment('center');
+  h.getRange(FILA_TABLA + 1, 1, 2, 1).setHorizontalAlignment('left');
+  if (grupo.length) {
+    const f0 = FILA_TABLA + 3;
+    h.getRange(f0, 1, grupo.length, 2).setNumberFormat('@');
+    h.getRange(f0, 1, grupo.length, ancho).setValues(grupo.map(a => [a.codigo, a.clase, hechas(a), logradas(a), a.intentos]
+      .concat(cols.map(c => c.clave in a.notas ? a.notas[c.clave] : '')))).setHorizontalAlignment('center');
+    h.getRange(f0, 1, grupo.length, ancho).setBackgrounds(grupo.map(a => [a.intentos ? '#ffffff' : '#fbd5d5', '#ffffff', a.intentos ? '#ffffff' : '#fbd5d5', '#ffffff', '#ffffff']
+      .concat(cols.map(c => !(c.clave in a.notas) ? '#eceff4' : a.notas[c.clave] >= META ? '#d7f0dc' : a.notas[c.clave] >= 60 ? '#fff1c2' : '#fbd5d5'))));
+    h.getRange(f0, 1, grupo.length, 1).setFontWeight('bold').setHorizontalAlignment('left');
+  }
+  h.setFrozenRows(FILA_TABLA + 2);
+  h.setFrozenColumns(1);
+  h.setColumnWidth(1, 150);
+  h.setColumnWidth(2, 170);
+  h.setColumnWidths(3, 3, 105);
+  if (cols.length) h.setColumnWidths(FIJAS + 1, cols.length, 110);
+  h.setRowHeight(FILA_TABLA, 70);
+  if (nueva) { ss.setActiveSheet(h); ss.moveActiveSheet(1); }
 }
 
 function limpiaCodigo(c) { return String(c || '').trim().toUpperCase().slice(0, 12); }
