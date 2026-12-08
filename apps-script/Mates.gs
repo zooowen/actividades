@@ -21,6 +21,7 @@
  * Las pestañas de semana y el resumen se ponen al día solos al abrir la hoja (o con el menú ➗ Mates → Actualizar).
  */
 
+const VERSION_SCRIPT = '2026-12-08'; // se ve al abrir la URL /exec: sirve para saber si la implementación es la nueva
 const HOJA_RESULTADOS = 'Resultados';
 const HOJA_CODIGOS = 'Códigos';
 const HOJA_RESUMEN = 'Resumen';
@@ -45,6 +46,7 @@ function preparar() {
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('➗ Mates').addItem('Actualizar', 'actualizar')
+    .addItem('⏱️ Actualizar solo cada 5 minutos', 'activarActualizacionAutomatica')
     .addItem('Traer códigos y resultados de la hoja antigua', 'traerDeLaHojaAntigua').addToUi();
   try { actualizar(); } catch (e) {}
 }
@@ -76,6 +78,20 @@ function doPost(e) {
     lock.releaseLock();
   }
 }
+
+function doGet() {
+  return salida('Matemáticas 5.º DUAL: lista para recibir notas. Versión ' + VERSION_SCRIPT + '.');
+}
+
+// Las pestañas de semana y el resumen son una foto: sin esto solo cambian al abrir la hoja o con el menú.
+// Ejecuta esta función UNA vez (desde Apps Script o desde el menú ➗ Mates) y se pondrán al día solas cada 5 minutos.
+function activarActualizacionAutomatica() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'actualizacionAutomatica_').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('actualizacionAutomatica_').timeBased().everyMinutes(5).create();
+  actualizar();
+  try { SpreadsheetApp.getUi().alert('Hecho: el resumen y las pestañas de semana se actualizarán solos cada 5 minutos.'); } catch (e) {}
+}
+function actualizacionAutomatica_() { actualizar(); }
 
 // Pone al día el resumen y las pestañas de semana (las dos últimas y las que falten).
 function actualizar() {
