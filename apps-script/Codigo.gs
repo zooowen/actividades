@@ -237,7 +237,7 @@ const SIN_ACTIVIDAD = { n: '⚪ Sin actividad', fondo: '#eceff4', color: '#b8bfc
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('📊 Panel').addItem('Actualizar el panel', 'actualizarPanel')
     .addItem('Actualizar la semana', 'actualizarSemana')
-    .addItem('⏱️ Actualizar solo cada 5 minutos', 'activarActualizacionAutomatica')
+    .addItem('⏱️ Actualizar solo cada minuto', 'activarActualizacionAutomatica')
     .addItem('🧹 Quitar todo lo de matemáticas de esta hoja', 'quitarMates').addToUi();
   try { actualizarPanel(); } catch (e) {}
 }
@@ -642,14 +642,25 @@ function salida(t) { return ContentService.createTextOutput(t); }
 
 // ---------- Actualización automática ----------
 // El panel y la pestaña de la semana son una foto: sin esto solo cambian al abrir la hoja o con el menú.
-// Ejecuta esta función UNA vez (desde Apps Script o desde el menú 📊 Panel) y se pondrán al día solas cada 5 minutos.
+// Ejecuta esta función UNA vez (desde Apps Script o desde el menú 📊 Panel) y se pondrán al día solas cada minuto.
 function activarActualizacionAutomatica() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'actualizacionAutomatica_').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('actualizacionAutomatica_').timeBased().everyMinutes(5).create();
+  ScriptApp.newTrigger('actualizacionAutomatica_').timeBased().everyMinutes(1).create();
   actualizacionAutomatica_();
-  try { SpreadsheetApp.getUi().alert('Hecho: el panel y la semana se actualizarán solos cada 5 minutos.'); } catch (e) {}
+  try { SpreadsheetApp.getUi().alert('Hecho: el panel y la semana se actualizarán solos cada minuto.'); } catch (e) {}
 }
 function actualizacionAutomatica_() {
+  if (!hayCambios_()) return;
   try { actualizarPanel(); } catch (e) { console.error(e); }
   try { actualizarSemana(); } catch (e) { console.error(e); }
+}
+// Cada minuto solo se mira si ha llegado algo nuevo (es muy rápido); las tablas se rehacen únicamente cuando hay
+// notas o códigos nuevos, o al empezar otro día. Así no se gasta la cuota diaria de Apps Script.
+function hayCambios_() {
+  const ss = SpreadsheetApp.getActive(), props = PropertiesService.getScriptProperties();
+  const filas = h => { const x = ss.getSheetByName(h); return x ? x.getLastRow() : 0; };
+  const firma = [filas(HOJA_RESULTADOS), filas(HOJA_CODIGOS), Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd')].join('|');
+  if (props.getProperty('firma') === firma) return false;
+  props.setProperty('firma', firma);
+  return true;
 }

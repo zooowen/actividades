@@ -46,7 +46,7 @@ function preparar() {
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('➗ Mates').addItem('Actualizar', 'actualizar')
-    .addItem('⏱️ Actualizar solo cada 5 minutos', 'activarActualizacionAutomatica')
+    .addItem('⏱️ Actualizar solo cada minuto', 'activarActualizacionAutomatica')
     .addItem('Traer códigos y resultados de la hoja antigua', 'traerDeLaHojaAntigua').addToUi();
   try { actualizar(); } catch (e) {}
 }
@@ -84,14 +84,24 @@ function doGet() {
 }
 
 // Las pestañas de semana y el resumen son una foto: sin esto solo cambian al abrir la hoja o con el menú.
-// Ejecuta esta función UNA vez (desde Apps Script o desde el menú ➗ Mates) y se pondrán al día solas cada 5 minutos.
+// Ejecuta esta función UNA vez (desde Apps Script o desde el menú ➗ Mates) y se pondrán al día solas cada minuto.
 function activarActualizacionAutomatica() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'actualizacionAutomatica_').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('actualizacionAutomatica_').timeBased().everyMinutes(5).create();
+  ScriptApp.newTrigger('actualizacionAutomatica_').timeBased().everyMinutes(1).create();
   actualizar();
-  try { SpreadsheetApp.getUi().alert('Hecho: el resumen y las pestañas de semana se actualizarán solos cada 5 minutos.'); } catch (e) {}
+  try { SpreadsheetApp.getUi().alert('Hecho: el resumen y las pestañas de semana se actualizarán solos cada minuto.'); } catch (e) {}
 }
-function actualizacionAutomatica_() { actualizar(); }
+function actualizacionAutomatica_() { if (hayCambios_()) actualizar(); }
+// Cada minuto solo se mira si ha llegado algo nuevo (es muy rápido); las tablas se rehacen únicamente cuando hay
+// notas o códigos nuevos, o al empezar otro día. Así no se gasta la cuota diaria de Apps Script.
+function hayCambios_() {
+  const ss = SpreadsheetApp.getActive(), props = PropertiesService.getScriptProperties();
+  const filas = h => { const x = ss.getSheetByName(h); return x ? x.getLastRow() : 0; };
+  const firma = [filas(HOJA_RESULTADOS), filas(HOJA_CODIGOS), Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd')].join('|');
+  if (props.getProperty('firma') === firma) return false;
+  props.setProperty('firma', firma);
+  return true;
+}
 
 // Pone al día el resumen y las pestañas de semana (las dos últimas y las que falten).
 function actualizar() {
