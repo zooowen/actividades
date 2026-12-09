@@ -581,8 +581,8 @@
     const AB = 'ABCDEFGHIJLMNÑOPRSTUVZ';
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (!g[r][c]) g[r][c] = AB[Math.floor(rnd() * AB.length)];
     return `<div class="wsbox"><div class="ws" style="--n:${n}" data-words="${esc(placed.join(','))}">${g.map((row, r) => row.map((ch, c) => `<span data-r="${r}" data-c="${c}">${ch}</span>`).join('')).join('')}</div>
-      <ul class="ws-words">${list.filter((w, i) => placed.includes(words[i])).map((w, i) => `<li data-w="${esc(plainUp(w))}">${esc(w)}</li>`).join('')}</ul></div>
-      <small class="mu">Pulsa la primera y la última letra de cada palabra.</small>`;
+      <ul class="ws-words${opt.pics ? ' pics' : ''}">${list.map((w, i) => [w, i]).filter(([w, i]) => placed.includes(words[i])).map(([w, i]) => `<li data-w="${esc(plainUp(w))}">${opt.pics ? `<span class="ws-pic" aria-hidden="true">${esc(opt.pics[i] || '❓')}</span><span class="ws-name">${esc(w)}</span>` : esc(w)}</li>`).join('')}</ul></div>
+      <small class="mu">${opt.pics ? 'Mira cada imagen, piensa la palabra y búscala. ' : ''}Pulsa la primera y la última letra de cada palabra.</small>`;
   }
   function wsClick(cell) {
     const ws = cell.closest('.ws'); if (ws.classList.contains('locked')) return;

@@ -22,7 +22,7 @@
    "Puedes repetirla las veces que quieras."
   ]
  ],
- "intro": "Fichas interactivas sobre la Navidad en España: lectura, vocabulario, dictados, orden de las fiestas, sopa de letras y crucigrama.",
+ "intro": "Fichas interactivas sobre la Navidad en España: lectura, vocabulario, dictados, orden de las fiestas, sopas de letras (una con imágenes) y crucigrama.",
  "items": [
   {
    "titulo": "La Navidad en España · Leo y comprendo",
@@ -545,6 +545,155 @@
       ]
      ],
      "En diciembre."
+    ]
+   ]
+  },
+  {
+   "titulo": "La Navidad en España · Sopa de letras con imágenes",
+   "grupo": "La Navidad en España",
+   "nivel": "Nivel 1",
+   "texto": [
+    "Mira las imágenes. Cada una es una palabra de la Navidad. Piensa cómo se llama y búscala en la sopa de letras. Cuando la encuentres, aparecerá la palabra al lado de la imagen."
+   ],
+   "preguntas": [
+    [
+     "w",
+     "Busca las ocho palabras de las imágenes.",
+     [
+      [
+       "uvas",
+       1
+      ],
+      [
+       "regalo",
+       1
+      ],
+      [
+       "estrella",
+       1
+      ],
+      [
+       "campana",
+       1
+      ],
+      [
+       "árbol",
+       1
+      ],
+      [
+       "corona",
+       1
+      ],
+      [
+       "camello",
+       1
+      ],
+      [
+       "tambor",
+       1
+      ]
+     ],
+     "uvas, regalo, estrella, campana, árbol, corona, camello, tambor.",
+     {
+      "pics": [
+       "🍇",
+       "🎁",
+       "⭐",
+       "🔔",
+       "🎄",
+       "👑",
+       "🐫",
+       "🥁"
+      ],
+      "n": 11
+     }
+    ],
+    [
+     "m",
+     "<span style=\"font-size:34px\">🍇</span> ¿Qué se come en Nochevieja?",
+     [
+      [
+       "Doce uvas",
+       1
+      ],
+      [
+       "Doce galletas"
+      ],
+      [
+       "Doce caramelos"
+      ],
+      [
+       "Doce manzanas"
+      ]
+     ],
+     "Doce uvas, una con cada campanada."
+    ],
+    [
+     "m",
+     "<span style=\"font-size:34px\">👑</span> ¿Quiénes llevan corona?",
+     [
+      [
+       "Los Reyes Magos",
+       1
+      ],
+      [
+       "Los pastores"
+      ],
+      [
+       "Los camellos"
+      ],
+      [
+       "Los niños de la cabalgata"
+      ]
+     ],
+     "Melchor, Gaspar y Baltasar son reyes."
+    ],
+    [
+     "m",
+     "<span style=\"font-size:34px\">🐫</span> ¿En qué animal viajan los Reyes Magos?",
+     [
+      [
+       "En camello",
+       1
+      ],
+      [
+       "En burro"
+      ],
+      [
+       "En elefante"
+      ],
+      [
+       "En caballo"
+      ]
+     ],
+     "Los Reyes Magos vienen en camello."
+    ],
+    [
+     "x",
+     "Une cada imagen con su palabra.",
+     [
+      [
+       "🎁",
+       "el regalo"
+      ],
+      [
+       "⭐",
+       "la estrella"
+      ],
+      [
+       "🔔",
+       "la campana"
+      ],
+      [
+       "🎄",
+       "el árbol"
+      ],
+      [
+       "🥁",
+       "el tambor"
+      ]
+     ],
+     "Vocabulario de la Navidad con imágenes."
     ]
    ]
   }

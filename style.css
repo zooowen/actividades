@@ -196,3 +196,6 @@ table.attempts th{background:#f3f5fa}table.attempts tr.best td{background:#e3f4e
   .pestanas{padding-left:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.pestana{padding:8px 12px 7px;font-size:.95rem;flex:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.ws-words.pics{columns:2;min-width:200px}.ws-words.pics li{display:flex;align-items:center;gap:8px;padding:4px 0;break-inside:avoid}.ws-pic{font-size:34px;line-height:1.1}.ws-words.pics .ws-name{visibility:hidden}.ws-words.pics li.found .ws-name,.ws-words.pics li.missing .ws-name{visibility:visible}
+.ws-words.pics li.found{text-decoration:none}.ws-words.pics li.found .ws-name{text-decoration:line-through}
