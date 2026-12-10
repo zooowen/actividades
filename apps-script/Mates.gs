@@ -17,6 +17,7 @@
  * Pestañas:
  *  - Resumen: una fila por semana y clase.
  *  - Una pestaña por semana (la más reciente, la primera): quién ha hecho cada actividad y quién llega al 80 %, por clase.
+ *  - Por días: qué actividad se ha hecho cada día en cada clase, cuántos la han hecho y quién.
  *  - Resultados: cada intento. · Códigos: códigos válidos y su clase.
  * Las pestañas de semana y el resumen se ponen al día solos al abrir la hoja (o con el menú ➗ Mates → Actualizar).
  */
@@ -124,6 +125,7 @@ function actualizar() {
   });
   // Orden de las pestañas: resumen y, después, las semanas de la más reciente a la más antigua.
   if (hayNuevas) lunes.forEach(l => { ss.setActiveSheet(ss.getSheetByName(nombrePestana_(l))); ss.moveActiveSheet(2); });
+  try { pintaDias_(ss, filas, alumnos, ahora, tz, hayNuevas); } catch (e) {}
   hr.clear();
   const R = [['Semana', 'Clase', 'Alumnos', 'Han trabajado', 'Sin actividad', 'Actividades distintas', 'Actividades hechas (suma)', 'Con ' + META + ' % o más (suma)', '% conseguidas']];
   lunes.slice().reverse().forEach(l => clases.forEach(cl => {
@@ -142,6 +144,61 @@ function actualizar() {
     ? 'Actualizado el ' + Utilities.formatDate(ahora, tz, 'dd/MM/yyyy') + ' a las ' + Utilities.formatDate(ahora, tz, 'HH:mm') + '. Cada semana tiene su pestaña abajo; la más reciente es la primera.'
     : 'Todavía no hay alumnos: escribe los códigos en la pestaña «Códigos» o usa el menú ➗ Mates → «Traer códigos y resultados de la hoja antigua».')
     .setFontColor('#5b6476').setHorizontalAlignment('left');
+}
+
+// Pestaña «Por días»: qué actividad se ha hecho cada día en cada clase, cuántos la han hecho y quién (con su mejor nota del día).
+const HOJA_DIAS = 'Por días';
+const DIAS_ = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+function pintaDias_(ss, filas, alumnos, ahora, tz, mover) {
+  let h = ss.getSheetByName(HOJA_DIAS);
+  const nueva = !h;
+  if (nueva) h = ss.insertSheet(HOJA_DIAS);
+  const claseDe = {};
+  alumnos.forEach(a => claseDe[a.codigo] = a.clase);
+  const grupos = {}; // día|clase|actividad → { código: mejor nota de ese día }
+  filas.forEach(f => {
+    const d = f[0] instanceof Date ? f[0] : new Date(f[0]), cod = limpiaCodigo(f[1]);
+    if (isNaN(d.getTime()) || !(cod in claseDe)) return;
+    const dia = Utilities.formatDate(d, tz, 'yyyy-MM-dd'), titulo = String(f[5] || f[3] || f[2] || 'Sin nombre');
+    const k = [dia, claseDe[cod], String(f[2] || ''), Number(f[4]) || 0, titulo].join('\u0001');
+    const g = grupos[k] || (grupos[k] = { dia: dia, clase: claseDe[cod], act: String(f[2] || ''), num: Number(f[4]) || 0, titulo: titulo, notas: {}, u: Number(Utilities.formatDate(d, tz, 'u')) });
+    const nota = Number(f[8]) || 0;
+    if (!(cod in g.notas) || nota > g.notas[cod]) g.notas[cod] = nota;
+  });
+  const total = {};
+  alumnos.forEach(a => total[a.clase] = (total[a.clase] || 0) + 1);
+  const lista = Object.keys(grupos).map(k => grupos[k]).sort((a, b) => a.dia < b.dia ? 1 : a.dia > b.dia ? -1 : a.clase < b.clase ? -1 : a.clase > b.clase ? 1 : a.act < b.act ? -1 : a.act > b.act ? 1 : a.num - b.num);
+  const CAB = ['Día', 'Clase', 'Actividad', 'La han hecho', 'Con ' + META + ' % o más', 'Quién la ha hecho (mejor nota del día)'];
+  const V = lista.map(g => {
+    const cods = Object.keys(g.notas).sort(), ok = cods.filter(c => g.notas[c] >= META).length;
+    return [DIAS_[g.u - 1] + ' ' + g.dia.slice(8) + '/' + g.dia.slice(5, 7) + '/' + g.dia.slice(0, 4), g.clase, g.titulo, cods.length + ' de ' + (total[g.clase] || 0), ok + ' de ' + cods.length,
+      cods.map(c => c + ' ' + g.notas[c] + ' %' + (g.notas[c] >= META ? ' ✓' : '')).join(' · ')];
+  });
+  const f0 = h.getFilter();
+  if (f0) f0.remove();
+  h.clear();
+  h.getRange(1, 1).setValue('Actividades de cada día · actualizado el ' + Utilities.formatDate(ahora, tz, 'dd/MM/yyyy') + ' a las ' + Utilities.formatDate(ahora, tz, 'HH:mm') +
+    ' · Usa los filtros de la cabecera para ver un solo día, una clase o una actividad.').setFontColor('#5b6476');
+  h.getRange(2, 1, 1, CAB.length).setValues([CAB]).setFontWeight('bold').setFontColor('#ffffff').setBackground('#1d6fd6').setVerticalAlignment('middle');
+  if (V.length) {
+    if (h.getMaxRows() < V.length + 2) h.insertRowsAfter(h.getMaxRows(), V.length + 2 - h.getMaxRows());
+    h.getRange(3, 1, V.length, CAB.length).setNumberFormat('@').setValues(V).setVerticalAlignment('top');
+    h.getRange(3, 6, V.length, 1).setWrap(true);
+    h.getRange(3, 4, V.length, 2).setHorizontalAlignment('center');
+    // Un color suave alterno por día, para separar los días a la vista.
+    let tono = false, ant = '';
+    h.getRange(3, 1, V.length, CAB.length).setBackgrounds(lista.map(g => { if (g.dia !== ant) { tono = !tono; ant = g.dia; } return CAB.map(() => tono ? '#ffffff' : '#eef3fb'); }));
+    h.getRange(2, 1, V.length + 1, CAB.length).createFilter();
+  } else {
+    h.getRange(3, 1).setValue('Todavía no hay resultados.');
+  }
+  h.setFrozenRows(2);
+  h.setColumnWidth(1, 170);
+  h.setColumnWidth(2, 90);
+  h.setColumnWidth(3, 380);
+  h.setColumnWidths(4, 2, 120);
+  h.setColumnWidth(6, 620);
+  if (nueva || mover) { ss.setActiveSheet(h); ss.moveActiveSheet(2); }
 }
 
 // Copia, una sola vez, los códigos (con su clase) y los resultados de matemáticas de la hoja «Seis actividades diarias».
