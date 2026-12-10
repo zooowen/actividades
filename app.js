@@ -502,9 +502,56 @@
       const all = [...inp.closest('.cw').querySelectorAll('input')], i = all.indexOf(inp);
       if (all[i + 1]) all[i + 1].focus();
     });
+    // --- Fichas de mates: solo se puede repetir una ficha si la mejor nota es menor del 80 % ---
+    // (Para probar una ficha sin este límite, añade &libre=1 al final de la dirección.)
+    const META_REPETIR = 80;
+    const limita = /^fichas-mates/.test(ctx.key || '') && !!CFG.resultsUrl && !/[?&]libre=1(&|$)/.test(location.search);
+    const claveNota = c => 'nota:' + c + '|' + ctx.key + '|' + ctx.n;
+    const mejores = {}; // código → mejor nota conocida (-1 = ninguna)
+    const enCurso = {}; // consultas ya lanzadas, para no repetirlas
+    const codigoMain = () => { const m = form.querySelector('input[name=codigo]'); return m ? m.value.trim().toUpperCase() : ''; };
+    const bloquear = nota => {
+      if (form.classList.contains('checked') || form.classList.contains('bloqueada')) return;
+      form.classList.add('bloqueada');
+      form.querySelectorAll('.q input, .q select, .q button, .q textarea, button[type=submit]').forEach(x => { x.disabled = true; });
+      const pr = form.querySelector('.progreso'); if (pr) pr.remove();
+      form.querySelector('.actions').innerHTML =
+        `<span class="score">✅ Ya has superado esta ficha con un ${nota} %. Solo se pueden repetir las fichas con menos del ${META_REPETIR} %.</span>` +
+        (ctx.next ? `<a class="btn" href="${ctx.next}">Siguiente ➡️</a>` : '') + `<a class="btn alt" href="${ctx.back}">⬅️ Volver a la lista</a>`;
+    };
+    // Mejor nota de ese código en esta ficha: lo guardado en este ordenador y, si la hoja de mates lo admite, lo que consta en la hoja.
+    async function mejorNota(codigo) {
+      let mejor = Number(store.get(claveNota(codigo)));
+      if (!(mejor >= 0)) mejor = -1;
+      const u = CFG.resultsUrlMates;
+      if (!u) return mejor;
+      const con = (url, opt) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 6000); return fetch(url, Object.assign({ signal: c.signal }, opt)).then(r => r.text()).finally(() => clearTimeout(t)); };
+      try {
+        let v = ses.get('mates-consulta');
+        if (!v) { v = /^mates-v2/.test((await con(u + '?v=1')).trim()) ? 'si' : 'no'; ses.set('mates-consulta', v); }
+        if (v === 'si') {
+          const t = await con(u, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ accion: 'consulta', codigo, actividad: ctx.actividad, ejercicio: ctx.ejercicio, titulo: ctx.titulo }) });
+          const m = /^mejor:(-?\d+)/.exec(t.trim());
+          if (m && +m[1] > mejor) mejor = +m[1];
+        }
+      } catch (err) {}
+      return mejor;
+    }
+    async function revisarRepeticion() {
+      const c = codigoMain();
+      if (!limita || !c) return;
+      if (!(c in mejores)) { if (!enCurso[c]) enCurso[c] = mejorNota(c); mejores[c] = await enCurso[c]; }
+      if (mejores[c] >= META_REPETIR && codigoMain() === c) bloquear(mejores[c]);
+    }
+    if (limita) {
+      const m = form.querySelector('input[name=codigo]');
+      if (m) { m.addEventListener('change', revisarRepeticion); if (m.value.trim()) revisarRepeticion(); }
+    }
+
     form.addEventListener('submit', e => {
       e.preventDefault();
-      if (form.classList.contains('checked')) return;
+      if (form.classList.contains('checked') || form.classList.contains('bloqueada')) return;
       const actions = form.querySelector('.actions');
       const warn = t => { actions.querySelector('.score').textContent = t; };
       const qwrap = form.querySelector('.qwrap');
@@ -512,6 +559,12 @@
       const codes = [...new Set([...form.querySelectorAll('input.code')].map(c => c.value.trim().toUpperCase()).filter(Boolean))];
       const main = form.querySelector('input[name=codigo]');
       if (main && !main.value.trim()) { main.focus(); return warn('🪪 Escribe tu código.'); }
+      if (limita && main && !(codes[0] in mejores)) {
+        warn('🔎 Un momento: comprobando tu código…');
+        revisarRepeticion().then(() => { if (!form.classList.contains('bloqueada')) form.requestSubmit(); });
+        return;
+      }
+      if (limita && main && mejores[codes[0]] >= META_REPETIR) return bloquear(mejores[codes[0]]);
       let texto = '';
       if (ctx.writing) {
         texto = ctx.writing.ta.value.trim();
@@ -530,6 +583,7 @@
       if (window.speechSynthesis) speechSynthesis.cancel();
       const need = Math.ceil(qs.length * 0.8), pass = ok >= need;
       if (pass) markDone(ctx.key, ctx.n);
+      if (limita) codes.forEach(c => { const nota = Math.round(ok / qs.length * 100); if (!(Number(store.get(claveNota(c))) >= nota)) store.set(claveNota(c), nota); });
       let sent = '';
       if (CFG.resultsUrl && codes.length) {
         sent = '<small class="sent">📨 Enviando…</small>';
@@ -550,7 +604,7 @@
       const extra = ctx.writing ? ' Tu texto ha llegado a tu profe.' : '';
       actions.innerHTML =
         `<span class="score">${pass ? '🎉' : '💪'} ${ok} de ${qs.length} ${pass ? '· ¡Superado!' : `· Necesitas ${need} para superarlo. ¡Inténtalo otra vez!`}${CFG.resultsUrl ? extra : ''}</span>
-         <a class="btn alt" href="${ctx.repeat}">🔁 Repetir</a>${pass ? nextBtn : ''}${sent}`;
+         ${limita && pass ? '' : `<a class="btn alt" href="${ctx.repeat}">🔁 Repetir</a>`}${pass ? nextBtn : ''}${sent}`;
       actions.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
   }

@@ -52,7 +52,27 @@ function onOpen() {
 // Cuando toda la clase envía a la vez, cada envío espera su turno hasta 30 s. Si aun así no lo consigue, contesta
 // «ocupado» y la web lo vuelve a intentar sola. Cada nota lleva un identificador: si llega dos veces (un reintento
 // de algo que sí se había guardado), la segunda no se apunta.
+// La web pregunta primero «?v=1» para saber si esta hoja admite consultar la mejor nota de un alumno en una ficha.
+function doGet(e) {
+  return salida('mates-v2');
+}
+
+// Mejor nota (%) de un código en una ficha, o -1 si no la ha hecho. La web la usa para no dejar repetir fichas ya superadas.
+function mejorNota_(d) {
+  const codigo = limpiaCodigo(d.codigo), act = texto(d.actividad, 40), num = String(Number(d.ejercicio) || ''), tit = texto(d.titulo, 120);
+  const r = SpreadsheetApp.getActive().getSheetByName(HOJA_RESULTADOS), n = r ? r.getLastRow() : 0;
+  if (!codigo || n < 2) return -1;
+  let mejor = -1;
+  r.getRange(2, 2, n - 1, 8).getValues().forEach(f => {
+    if (limpiaCodigo(f[0]) === codigo && String(f[1]) === act && String(f[3]) === num && String(f[4]) === tit) mejor = Math.max(mejor, Number(f[7]) || 0);
+  });
+  return mejor;
+}
+
 function doPost(e) {
+  let consulta = null;
+  try { consulta = JSON.parse(e.postData.contents); } catch (err) {}
+  if (consulta && consulta.accion === 'consulta') { try { return salida('mejor:' + mejorNota_(consulta)); } catch (err) { return salida('mejor:-1'); } }
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) return salida('ocupado');
   try {
