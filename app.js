@@ -525,7 +525,7 @@
       if (!(mejor >= 0)) mejor = -1;
       const u = CFG.resultsUrlMates;
       if (!u) return mejor;
-      const con = (url, opt) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 6000); return fetch(url, Object.assign({ signal: c.signal }, opt)).then(r => r.text()).finally(() => clearTimeout(t)); };
+      const con = (url, opt) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 4000); return fetch(url, Object.assign({ signal: c.signal }, opt)).then(r => r.text()).finally(() => clearTimeout(t)); };
       try {
         let v = ses.get('mates-consulta');
         if (!v) { v = /^mates-v2/.test((await con(u + '?v=1')).trim()) ? 'si' : 'no'; ses.set('mates-consulta', v); }
