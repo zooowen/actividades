@@ -516,7 +516,7 @@
       form.querySelectorAll('.q input, .q select, .q button, .q textarea, button[type=submit]').forEach(x => { x.disabled = true; });
       const pr = form.querySelector('.progreso'); if (pr) pr.remove();
       form.querySelector('.actions').innerHTML =
-        `<span class="score">✅ Ya has superado esta ficha con un ${nota} %. Solo se pueden repetir las fichas con menos del ${META_REPETIR} %.</span>` +
+        `<span class="score">🎉 ¡Conseguido! Tienes ${Math.round(nota / 100 * qs.length)} de ${qs.length} · ¡Superado! Esta ficha ya no hace falta repetirla.</span>` +
         (ctx.next ? `<a class="btn" href="${ctx.next}">Siguiente ➡️</a>` : '') + `<a class="btn alt" href="${ctx.back}">⬅️ Volver a la lista</a>`;
     };
     // Mejor nota de ese código en esta ficha: lo guardado en este ordenador y, si la hoja de mates lo admite, lo que consta en la hoja.
