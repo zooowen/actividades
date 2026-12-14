@@ -19,6 +19,8 @@
   const ses = { get(k) { try { return sessionStorage.getItem('tcp:' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { sessionStorage.setItem('tcp:' + k, v); } catch (e) {} } };
   const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const norm = s => String(s).trim().toLowerCase().replace(/[.!?¡¿,;:"«»]/g, '').replace(/\s+/g, ' ');
+  // Número escrito por el alumno: admite punto o coma decimal y un $ delante; si no es un número, NaN.
+  const numero = s => { const t = String(s).trim().replace(/[\s$]/g, '').replace(',', '.'); return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN; };
   const words = s => (String(s).replace(/<[^>]+>/g, ' ').match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length;
   const getJSON = u => fetch(u, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
   const markDone = (key, n) => { const s = new Set(store.get('done:' + key) || []); s.add(n); store.set('done:' + key, [...s]); };
@@ -691,6 +693,7 @@
     if (ty === 'm' || ty === 'a')
       return `<div class="opts"${ty === 'a' ? ' data-multi="1"' : ''}>${shuffle(ans.map((a, i) => [a[0], i])).map(([t, i]) => `<button type="button" class="opt" data-i="${i}">${t}</button>`).join('')}</div>`;
     if (ty === 's') return `<div><input class="txt" type="text" name="s${k}" aria-label="Respuesta" spellcheck="false" autocapitalize="off"></div>`;
+    if (ty === 'n') return `<div><input class="txt" type="text" inputmode="decimal" name="s${k}" aria-label="Respuesta" spellcheck="false" autocapitalize="off" autocomplete="off"></div>`;
     if (ty === 'd') return `<div class="dict"><button type="button" class="btn alt sm" data-say="${esc(x[4])}">🔊 Escuchar</button><button type="button" class="btn alt sm" data-say="${esc(x[4])}" data-rate="0.6">🐢 Despacio</button>
       <input class="txt" type="text" name="s${k}" aria-label="Escribe lo que oyes" spellcheck="false" autocapitalize="off" autocomplete="off"></div>`;
     if (ty === 'o') {
@@ -722,6 +725,10 @@
       opts.forEach(o => { const right = !!(ans[+o.dataset.i][1]); if (right) o.classList.add('right'); else if (o.classList.contains('sel')) o.classList.add('wrong'); });
       ok = opts.every(o => !!(ans[+o.dataset.i][1]) === o.classList.contains('sel'));
       sol = ans.filter(a => a[1]).map(a => a[0]).join(' · ');
+    } else if (ty === 'n') { // respuesta numérica: compara el valor, así el punto decimal cuenta (2.52 ≠ 25.2) y 0.40 = 0.4
+      const inp = el.querySelector('input.txt'); const v = numero(inp.value);
+      ok = !isNaN(v) && ans.some(a => Math.abs(numero(a[0]) - v) < 1e-9); inp.classList.add(ok ? 'right' : 'wrong'); inp.disabled = true;
+      sol = ans[0][0];
     } else if (ty === 's' || ty === 'd') {
       const inp = el.querySelector('input.txt'); const v = norm(inp.value);
       ok = ans.some(a => norm(a[0]) === v); inp.classList.add(ok ? 'right' : 'wrong'); inp.disabled = true;
