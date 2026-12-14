@@ -18,7 +18,10 @@
   };
   const ses = { get(k) { try { return sessionStorage.getItem('tcp:' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { sessionStorage.setItem('tcp:' + k, v); } catch (e) {} } };
   const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  const norm = s => String(s).trim().toLowerCase().replace(/[.!?¡¿,;:"«»]/g, '').replace(/\s+/g, ' ');
+  // Para corregir respuestas escritas: sin mayúsculas, sin signos de puntuación ni comillas, y «ar - di - lla» = «ar-di-lla».
+  const norm = s => String(s).toLowerCase().replace(/[.!?¡¿,;:"«»“”]/g, '').replace(/\s*-\s*/g, '-').replace(/\s+/g, ' ').trim();
+  // Si la respuesta es solo un signo (p. ej. «¿»), se compara el signo: así una casilla vacía no cuenta como acierto.
+  const normR = s => norm(s) || String(s).replace(/\s+/g, '');
   // Número escrito por el alumno: admite punto o coma decimal y un $ delante; si no es un número, NaN.
   const numero = s => { const t = String(s).trim().replace(/[\s$]/g, '').replace(',', '.'); return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN; };
   const words = s => (String(s).replace(/<[^>]+>/g, ' ').match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+/g) || []).length;
@@ -730,8 +733,8 @@
       ok = !isNaN(v) && ans.some(a => Math.abs(numero(a[0]) - v) < 1e-9); inp.classList.add(ok ? 'right' : 'wrong'); inp.disabled = true;
       sol = ans[0][0];
     } else if (ty === 's' || ty === 'd') {
-      const inp = el.querySelector('input.txt'); const v = norm(inp.value);
-      ok = ans.some(a => norm(a[0]) === v); inp.classList.add(ok ? 'right' : 'wrong'); inp.disabled = true;
+      const inp = el.querySelector('input.txt'); const v = normR(inp.value);
+      ok = v !== '' && ans.some(a => normR(a[0]) === v); inp.classList.add(ok ? 'right' : 'wrong'); inp.disabled = true;
       sol = ans[0][0];
     } else if (ty === 'o') {
       const built = el.querySelector('.built'); const v = norm([...built.querySelectorAll('.tile')].map(t => t.textContent).join(' '));
