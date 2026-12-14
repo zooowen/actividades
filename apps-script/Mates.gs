@@ -18,6 +18,9 @@
  *  - Resumen: una fila por semana y clase.
  *  - Una pestaña por semana (la más reciente, la primera): quién ha hecho cada actividad y quién llega al 80 %, por clase.
  *  - Por días: qué actividad se ha hecho cada día en cada clase, cuántos la han hecho y quién.
+ *  - Fichas de la semana: las fichas que mandas cada semana. Salen como columnas en la pestaña de esa semana desde el
+ *    lunes, aunque nadie las haya hecho todavía (así ves quién no ha empezado). Una fila por ficha: cualquier fecha de
+ *    esa semana, el número de la ficha (el de «&i=» del enlace) y, si quieres, el título.
  *  - Resultados: cada intento. · Códigos: códigos válidos y su clase.
  * Las pestañas de semana y el resumen se ponen al día solos al abrir la hoja (o con el menú ➗ Mates → Actualizar).
  */
@@ -25,6 +28,9 @@
 const HOJA_RESULTADOS = 'Resultados';
 const HOJA_CODIGOS = 'Códigos';
 const HOJA_RESUMEN = 'Resumen';
+const HOJA_PLAN = 'Fichas de la semana';
+const VERSION_SCRIPT = '2026-12-14'; // se ve al abrir la URL /exec: sirve para saber si la implementación es la nueva
+const ACT_FICHAS = 'Fichas · Refuerzo de matemáticas'; // «Actividad» que envían las fichas de refuerzo (fichas-mates)
 const META = 80; // porcentaje que cuenta como «conseguido»
 const COLUMNAS = ['Fecha', 'Código', 'Actividad', 'Tema', 'Nº', 'Ejercicio', 'Aciertos', 'Total', 'Nota (%)', 'Detalle por pregunta'];
 const ES_MATES = /matem|multiplic|divisi/i;
@@ -46,6 +52,7 @@ function preparar() {
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('➗ Mates').addItem('Actualizar', 'actualizar')
+    .addItem('⏱️ Actualizar solo cada minuto', 'activarActualizacionAutomatica')
     .addItem('Traer códigos y resultados de la hoja antigua', 'traerDeLaHojaAntigua').addToUi();
   try { actualizar(); } catch (e) {}
 }
@@ -54,8 +61,29 @@ function onOpen() {
 // «ocupado» y la web lo vuelve a intentar sola. Cada nota lleva un identificador: si llega dos veces (un reintento
 // de algo que sí se había guardado), la segunda no se apunta.
 // La web pregunta primero «?v=1» para saber si esta hoja admite consultar la mejor nota de un alumno en una ficha.
+// (Tiene que empezar por «mates-v2».)
 function doGet(e) {
-  return salida('mates-v2');
+  return salida('mates-v2 · Matemáticas 5.º DUAL: lista para recibir notas. Versión ' + VERSION_SCRIPT + '.');
+}
+
+// Las pestañas de semana y el resumen son una foto: sin esto solo cambian al abrir la hoja o con el menú.
+// Ejecuta esta función UNA vez (desde Apps Script o desde el menú ➗ Mates) y se pondrán al día solas cada minuto.
+function activarActualizacionAutomatica() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'actualizacionAutomatica_').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('actualizacionAutomatica_').timeBased().everyMinutes(1).create();
+  actualizar();
+  try { SpreadsheetApp.getUi().alert('Hecho: el resumen y las pestañas de semana se actualizarán solos cada minuto.'); } catch (e) {}
+}
+function actualizacionAutomatica_() { if (hayCambios_()) actualizar(); }
+// Cada minuto solo se mira si ha llegado algo nuevo (es muy rápido); las tablas se rehacen únicamente cuando hay
+// notas, códigos o fichas de la semana nuevos, o al empezar otro día. Así no se gasta la cuota diaria de Apps Script.
+function hayCambios_() {
+  const ss = SpreadsheetApp.getActive(), props = PropertiesService.getScriptProperties();
+  const filas = h => { const x = ss.getSheetByName(h); return x ? x.getLastRow() : 0; };
+  const firma = [filas(HOJA_RESULTADOS), filas(HOJA_CODIGOS), filas(HOJA_PLAN), Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd')].join('|');
+  if (props.getProperty('firma') === firma) return false;
+  props.setProperty('firma', firma);
+  return true;
 }
 
 // Mejor nota (%) de un código en una ficha, o -1 si no la ha hecho. La web la usa para no dejar repetir fichas ya superadas.
@@ -108,6 +136,8 @@ function actualizar() {
   clases.sort();
   const estaSemana = lunesDe_(ahora, tz), semanas = {};
   semanas[estaSemana] = true;
+  const plan = leePlan_(ss, tz);
+  Object.keys(plan).forEach(l => { if (l <= estaSemana) semanas[l] = true; });
   filas.forEach(f => { const d = f[0] instanceof Date ? f[0] : new Date(f[0]); f.lunes = isNaN(d.getTime()) ? '' : lunesDe_(d, tz); if (f.lunes) semanas[f.lunes] = true; });
   const lunes = Object.keys(semanas).sort();
   let hr = ss.getSheetByName(HOJA_RESUMEN);
@@ -115,7 +145,7 @@ function actualizar() {
   const datos = {};
   let hayNuevas = false;
   lunes.forEach((l, i) => {
-    datos[l] = semanaMates_(filas, alumnos, l, tz);
+    datos[l] = semanaMates_(filas, alumnos, l, tz, plan[l] || []);
     const nombre = nombrePestana_(l);
     let h = ss.getSheetByName(nombre);
     const nueva = !h;
@@ -263,19 +293,67 @@ function leeAlumnos_(ss) {
   return alumnos;
 }
 
-function semanaMates_(filas, alumnos, lunes, tz) {
-  const al = {}, cols = [], colDe = {};
+// Fichas de la semana: { lunes: [{ act, num, titulo }] }. Si la pestaña no existe, la crea con las de esta semana.
+function leePlan_(ss, tz) {
+  let h = ss.getSheetByName(HOJA_PLAN);
+  if (!h) {
+    h = ss.insertSheet(HOJA_PLAN, ss.getSheets().length);
+    h.getRange(1, 1, 1, 4).setValues([['Semana (cualquier día de esa semana)', 'Nº de ficha (el de «&i=»)', 'Título (opcional)', 'Actividad (vacío = fichas de refuerzo)']])
+      .setFontWeight('bold').setFontColor('#ffffff').setBackground('#1d6fd6').setWrap(true).setVerticalAlignment('middle');
+    h.setRowHeight(1, 45);
+    h.setFrozenRows(1);
+    h.setColumnWidths(1, 4, 230);
+    // Primera semana: las fichas de multiplicar decimales por enteros (iniciación, nivel medio y avanzado).
+    const lunes = new Date(2026, 11, 14), niveles = ['Iniciación', 'Nivel medio', 'Avanzado'], filas = [];
+    for (let i = 0; i < 12; i++) filas.push([lunes, 212 + i, 'Decimales × enteros · ' + niveles[Math.floor(i / 4)] + ' ' + (i % 4 + 1), '']);
+    h.getRange(2, 1, filas.length, 1).setNumberFormat('dd/MM/yyyy');
+    h.getRange(2, 1, filas.length, 4).setValues(filas);
+  }
+  const n = h.getLastRow(), plan = {};
+  (n > 1 ? h.getRange(2, 1, n - 1, 4).getValues() : []).forEach(x => {
+    const d = fechaPlan_(x[0]), num = Number(x[1]);
+    if (isNaN(d.getTime()) || !(num > 0)) return;
+    const l = lunesDe_(d, tz), act = String(x[3] || '').trim() || ACT_FICHAS;
+    const lista = plan[l] || (plan[l] = []);
+    if (!lista.some(p => p.act === act && p.num === num)) lista.push({ act: act, num: num, titulo: String(x[2] || '').trim() });
+  });
+  return plan;
+}
+
+// Acepta una fecha de la hoja o un texto como 14/12/2026 o 14-12 (día/mes; sin año, el de este curso).
+function fechaPlan_(v) {
+  if (v instanceof Date) return v;
+  const m = /^\s*(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?\s*$/.exec(String(v || ''));
+  if (!m) return new Date(String(v || ''));
+  const hoy = new Date(), mes = Number(m[2]) - 1;
+  let anio = m[3] ? Number(m[3]) : hoy.getFullYear() + (mes > 6 && hoy.getMonth() < 6 ? -1 : mes < 6 && hoy.getMonth() > 6 ? 1 : 0);
+  if (anio < 100) anio += 2000;
+  return new Date(anio, mes, Number(m[1]), 12);
+}
+
+function semanaMates_(filas, alumnos, lunes, tz, plan) {
+  const al = {}, cols = [], colDe = {}, delPlan = {};
   alumnos.forEach(a => al[a.codigo] = { notas: {}, intentos: 0 });
+  // Primero, las fichas mandadas esa semana, en el orden de la pestaña «Fichas de la semana».
+  (plan || []).forEach((p, i) => {
+    const clave = 'plan|' + p.act + '|' + p.num;
+    delPlan[p.act + '|' + p.num] = clave;
+    colDe[clave] = 1;
+    cols.push({ clave: clave, act: p.act, titulo: p.titulo, num: p.num, plan: i + 1 });
+  });
   filas.forEach(f => {
     const cod = limpiaCodigo(f[1]);
     if (!al[cod] || f.lunes !== lunes) return;
-    const clave = [f[2], f[3], f[4], f[5]].join('|');
+    const clave = delPlan[String(f[2]) + '|' + (Number(f[4]) || 0)] || [f[2], f[3], f[4], f[5]].join('|');
+    const c = cols.find(x => x.clave === clave);
+    if (c && !c.titulo) c.titulo = String(f[5] || '');
     if (!(clave in colDe)) { colDe[clave] = 1; cols.push({ clave: clave, act: String(f[2] || ''), titulo: String(f[5] || f[3] || f[2] || 'Sin nombre'), num: Number(f[4]) || 0 }); }
     const nota = Number(f[8]) || 0;
     al[cod].intentos++;
     if (!(clave in al[cod].notas) || nota > al[cod].notas[clave]) al[cod].notas[clave] = nota;
   });
-  cols.sort((x, y) => x.act < y.act ? -1 : x.act > y.act ? 1 : x.num - y.num || (x.titulo < y.titulo ? -1 : 1));
+  cols.forEach(c => { if (!c.titulo) c.titulo = 'Ficha ' + c.num; });
+  cols.sort((x, y) => (x.plan || 1e9) - (y.plan || 1e9) || (x.act < y.act ? -1 : x.act > y.act ? 1 : x.num - y.num || (x.titulo < y.titulo ? -1 : 1)));
   return { cols: cols, al: al };
 }
 
