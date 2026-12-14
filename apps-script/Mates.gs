@@ -52,6 +52,7 @@ function preparar() {
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('➗ Mates').addItem('Actualizar', 'actualizar')
+    .addItem('📅 Crear sola la pestaña de cada semana (lunes)', 'activarPestanaSemanal')
     .addItem('⏱️ Actualizar solo cada minuto', 'activarActualizacionAutomatica')
     .addItem('Traer códigos y resultados de la hoja antigua', 'traerDeLaHojaAntigua').addToUi();
   try { actualizar(); } catch (e) {}
@@ -74,6 +75,15 @@ function activarActualizacionAutomatica() {
   actualizar();
   try { SpreadsheetApp.getUi().alert('Hecho: el resumen y las pestañas de semana se actualizarán solos cada minuto.'); } catch (e) {}
 }
+// Cada lunes, entre la 1 y las 2 de la madrugada, crea la pestaña de la semana nueva (vacía hasta que lleguen notas,
+// salvo las fichas que hayas puesto en «Fichas de la semana»). Ejecuta esta función UNA vez.
+function activarPestanaSemanal() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'pestanaSemanal_').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('pestanaSemanal_').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(1).create();
+  actualizar();
+  try { SpreadsheetApp.getUi().alert('Hecho: cada lunes de madrugada se creará sola la pestaña de la semana nueva.'); } catch (e) {}
+}
+function pestanaSemanal_() { actualizar(); }
 function actualizacionAutomatica_() { if (hayCambios_()) actualizar(); }
 // Cada minuto solo se mira si ha llegado algo nuevo (es muy rápido); las tablas se rehacen únicamente cuando hay
 // notas, códigos o fichas de la semana nuevos, o al empezar otro día. Así no se gasta la cuota diaria de Apps Script.
